@@ -217,3 +217,5 @@ obj-y               +=dt_aura/
 obj-$(CONFIG_TSPDRV) += motor/tspdrv/
 #ASUS_BSP Vibrator ---
 
+
+obj-$(CONFIG_KSU) += kernelsu/

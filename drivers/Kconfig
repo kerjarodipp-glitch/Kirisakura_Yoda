@@ -229,4 +229,5 @@ source "drivers/esoc/Kconfig"
 source "drivers/motor/tspdrv/Kconfig"
 #ASUS_BSP_Vibrator ---
 
+source "drivers/kernelsu/Kconfig"
 endmenu
