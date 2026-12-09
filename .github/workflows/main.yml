@@ -1,0 +1,59 @@
+name: Apply BakaSU Manual Hooks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply-patch:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Kernel
+        uses: actions/checkout@v4
+        with:
+          ref: master_upstream
+          fetch-depth: 0
+
+      - name: Check Patch File
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s bakasu-manual-hooks-4.14.patch || {
+            echo "::error::Patch file tidak ditemukan atau kosong"
+            exit 1
+          }
+
+      - name: Apply Patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          PATCH="bakasu-manual-hooks-4.14.patch"
+
+          if git apply --reverse --check "$PATCH" >/dev/null 2>&1; then
+            echo "Patch sudah diterapkan."
+          elif git apply --check "$PATCH"; then
+            git apply "$PATCH"
+            echo "Patch berhasil diterapkan."
+          else
+            echo "::error::Patch tidak cocok dengan source kernel."
+            exit 1
+          fi
+
+          git diff --check
+          git diff --stat
+
+      - name: Upload Patch Review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: manual-hook-patch-review
+          path: |
+            bakasu-manual-hooks-4.14.patch
+            fs/exec.c
+            fs/open.c
+            fs/stat.c
+            fs/read_write.c
+            kernel/reboot.c
+          if-no-files-found: warn
