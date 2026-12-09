@@ -1,0 +1,129 @@
+name: Build Kernel (4.9 - Google Clang r428724)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 0 * * 6"
+  push:
+    branches:
+      - HEAD
+  pull_request:
+    branches:
+      - HEAD
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
+      CCACHE_NOHASHDIR: "true"
+      CCACHE_MAXSIZE: "2G"
+      CCACHE_HARDLINK: "true"
+      KERNEL_DEFCONFIG: "kirisakura_defconfig"
+      KERNEL_CMDLINE: "ARCH=arm64 SUBARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=${{ github.workspace }}/gcc-arm64/bin/aarch64-linux-android- CROSS_COMPILE_ARM32=${{ github.workspace }}/gcc-arm32/bin/arm-linux-androideabi- AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip O=out"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: "true"
+          fetch-depth: 100
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+
+      - name: Install dependencies & toolchain
+        run: |
+          sudo apt-get update -y
+
+          # Build deps
+          sudo apt install -y \
+            aria2 binutils make python3 libssl-dev build-essential \
+            bc bison flex unzip ca-certificates xz-utils \
+            mkbootimg cpio device-tree-compiler git git-lfs curl wget
+
+          # python2 (dibutuhkan rule dtbo.img). Kalau paketnya tidak ada,
+          # buat symlink python2 -> python3
+          sudo apt-get install -y python2 || true
+          if ! command -v python2 >/dev/null 2>&1; then
+            echo "python2 package not available, creating symlink python2 -> python3"
+            sudo ln -sf /usr/bin/python3 /usr/bin/python2
+          fi
+
+          # Toolchain: Google Clang r428724
+          mkdir -p google-clang
+          CLANG_OK=0
+          for ref in android12-release android12L-release android12-qpr1-release android12-qpr2-release; do
+            echo ">>> Trying clang-r428724 from ref: $ref"
+            if curl -fsSL \
+              "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/${ref}/clang-r428724.tar.gz" \
+              -o clang.tar.gz && tar -tzf clang.tar.gz >/dev/null 2>&1; then
+              tar -xzf clang.tar.gz -C google-clang
+              CLANG_OK=1
+              break
+            fi
+          done
+          if [ "$CLANG_OK" -ne 1 ]; then
+            echo "❌ Failed to download clang-r428724"
+            exit 1
+          fi
+          rm -f clang.tar.gz
+
+          # Toolchain: GCC 4.9 arm64 & arm32 (Google/LineageOS prebuilts)
+          git clone --depth=1 -b lineage-19.1 \
+            https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git \
+            gcc-arm64
+          git clone --depth=1 -b lineage-19.1 \
+            https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git \
+            gcc-arm32
+
+          # Ganti mkdtboimg.py dengan versi Python3 dari AOSP (fix error str/bytes)
+          MKDTBO_PATH="scripts/dtc/libfdt/mkdtboimg.py"
+          echo ">>> Replacing mkdtboimg.py with Python3 version from AOSP"
+          curl -L "https://android.googlesource.com/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT" \
+            | base64 --decode > "$MKDTBO_PATH"
+          chmod +x "$MKDTBO_PATH"
+
+          curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/refs/heads/main/kernel/setup.sh" | bash -
+
+      - name: GetTime
+        id: get_time
+        run: echo "TIME=$(TZ=UTC+3 date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Build Kernel-With-KernelSU (with logging)
+        run: |
+          export PATH="$(pwd)/google-clang/bin/:$PATH"
+          export LD=ld.lld
+          export LD_LIBRARY_PATH="$(pwd)/google-clang/lib:$(pwd)/google-clang/bin:$LD_LIBRARY_PATH"
+
+          echo ">>> Starting defconfig build..."
+          make $KERNEL_CMDLINE $KERNEL_DEFCONFIG CC="ccache clang" 2>&1 | tee build_defconfig.log
+
+          echo ">>> Starting kernel compilation (Image.gz + dtbo.img)..."
+          make $KERNEL_CMDLINE CC="ccache clang" -j"$(nproc --all)" Image.gz dtbo.img 2>&1 | tee build_kernel.log
+
+          BUILD_RESULT=${PIPESTATUS[0]}
+          if [ "$BUILD_RESULT" -ne 0 ]; then
+            echo "❌ Kernel build failed. Logs will be uploaded."
+            exit 1
+          fi
+
+      - name: Upload Build Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Build_Logs-${{ steps.get_time.outputs.TIME }}
+          path: |
+            build_defconfig.log
+            build_kernel.log
+            patch.log
+            out/arch/arm64/boot/.config
+
+      - name: Upload Raw Outputs
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Raw_Kernel-${{ steps.get_time.outputs.TIME }}
+          path: |
+            out/arch/arm64/boot/Image.gz
+            out/arch/arm64/boot/dtbo.img
