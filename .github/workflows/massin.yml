@@ -13,7 +13,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_NOHASHDIR: "true"
@@ -41,7 +41,10 @@ jobs:
           sudo apt install -y \
             aria2 binutils make python3 libssl-dev build-essential \
             bc bison flex unzip ca-certificates xz-utils \
-            mkbootimg cpio device-tree-compiler git git-lfs curl wget
+            cpio device-tree-compiler git git-lfs curl wget
+
+          # mkbootimg (opsional, tidak selalu tersedia di apt)
+          sudo apt-get install -y mkbootimg || true
 
           # python2 (dibutuhkan rule dtbo.img). Kalau paketnya tidak ada,
           # buat symlink python2 -> python3
@@ -60,7 +63,7 @@ jobs:
           tar -xzf clang.tar.gz -C google-clang
           rm -f clang.tar.gz
           ./google-clang/bin/clang --version
-          
+
           # Toolchain: GCC 4.9 arm64 & arm32 (Google/LineageOS prebuilts)
           git clone --depth=1 -b lineage-19.1 \
             https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git \
@@ -78,10 +81,16 @@ jobs:
 
           curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/refs/heads/main/kernel/setup.sh" | bash -
 
+          # WireGuard: net/Kconfig merujuk ke net/wireguard/Kconfig,
+          # tapi foldernya tidak ikut ter-commit di repo
           if [ ! -f net/wireguard/Kconfig ]; then
-          git clone --depth=1 https://github.com/WireGuard/wireguard-linux-compat /tmp/wg
-          mkdir -p net/wireguard
-          cp -r /tmp/wg/src/. net/wireguard/
+            echo ">>> net/wireguard missing, fetching wireguard-linux-compat"
+            git clone --depth=1 https://github.com/WireGuard/wireguard-linux-compat /tmp/wg
+            mkdir -p net/wireguard
+            cp -r /tmp/wg/src/. net/wireguard/
+            if ! grep -q "wireguard" net/Makefile; then
+              echo 'obj-$(CONFIG_WIREGUARD) += wireguard/' >> net/Makefile
+            fi
           fi
 
       - name: Debug source tree (sementara)
@@ -91,37 +100,43 @@ jobs:
           echo "== wireguard di net/Makefile & Kconfig =="
           grep -n wireguard net/Makefile net/Kconfig
           echo "== CONFIG_WIREGUARD di defconfig =="
-          grep -rn "WIREGUARD" arch/arm64/configs/${KERNEL_DEFCONFIG} 2>&1
-          echo "== LFS files =="; git lfs ls-files 2>&1 | head -20
-          echo "== tar/xz di Makefile =="; grep -nE "tar |xz|\.tar" Makefile | head -20
-          echo "== tar/xz di scripts =="; grep -rnE "tar -|tar x|xz" scripts/*.sh 2>/dev/null | head -20
-          echo "== arsip .tar.xz =="
-          for f in $(find . -name "*.tar.xz" -not -path "./.git/*" | head -10); do
-            echo "--- $f"; file "$f"
-          done
+          grep -n "WIREGUARD" arch/arm64/configs/${KERNEL_DEFCONFIG} 2>&1
+          echo "== techpack/audio/include/soc =="
+          ls -la techpack/audio/include/soc/ 2>&1
+          echo "== tracked =="
+          git ls-files techpack/audio/include/soc | head -20
+          echo "== diabaikan .gitignore? =="
+          git check-ignore -v techpack/audio/include/soc/internal.h
+          echo "== internal.h di tempat lain =="
+          find . -name internal.h -path "*soc*" -not -path "./.git/*" | head
+          echo "== Kbuild/Makefile yang menyebut internal.h =="
+          grep -rn "internal.h" techpack/audio --include=Kbuild --include=Makefile 2>/dev/null | head
           true
-          
+
       - name: GetTime
         id: get_time
         run: echo "TIME=$(TZ=UTC+3 date +%s)" >> "$GITHUB_OUTPUT"
 
       - name: Build Kernel-With-KernelSU (with logging)
         run: |
+          set -o pipefail
           export PATH="$(pwd)/google-clang/bin/:$PATH"
           export LD=ld.lld
           export LD_LIBRARY_PATH="$(pwd)/google-clang/lib64:$(pwd)/google-clang/bin:$LD_LIBRARY_PATH"
-          
+
           echo ">>> Starting defconfig build..."
-          make $KERNEL_CMDLINE $KERNEL_DEFCONFIG CC="ccache clang" 2>&1 | tee build_defconfig.log
+          if ! make $KERNEL_CMDLINE $KERNEL_DEFCONFIG CC="ccache clang" 2>&1 | tee build_defconfig.log; then
+            echo "❌ defconfig failed. Logs will be uploaded."
+            exit 1
+          fi
 
           echo ">>> Starting kernel compilation (Image.gz + dtbo.img)..."
-          make $KERNEL_CMDLINE CC="ccache clang" -j"$(nproc --all)" Image.gz dtbo.img 2>&1 | tee build_kernel.log
-
-          BUILD_RESULT=${PIPESTATUS[0]}
-          if [ "$BUILD_RESULT" -ne 0 ]; then
+          if ! make $KERNEL_CMDLINE CC="ccache clang" -j"$(nproc --all)" Image.gz dtbo.img 2>&1 | tee build_kernel.log; then
             echo "❌ Kernel build failed. Logs will be uploaded."
             exit 1
           fi
+
+          ls -lh out/arch/arm64/boot/Image.gz out/arch/arm64/boot/dtbo.img || true
 
       - name: Upload Build Logs
         if: always()
