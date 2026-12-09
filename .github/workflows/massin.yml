@@ -85,19 +85,22 @@ jobs:
           fi
 
       - name: Debug source tree (sementara)
+        continue-on-error: true
         run: |
-          echo "== net/wireguard =="; ls -la net/wireguard 2>&1 | head -20
-          echo "== tracked files =="; git ls-files net/wireguard | head -5
-          echo "== .gitmodules =="; cat .gitmodules 2>&1
-          echo "== submodule status =="; git submodule status 2>&1
+          set +e
+          echo "== wireguard di net/Makefile & Kconfig =="
+          grep -n wireguard net/Makefile net/Kconfig
+          echo "== CONFIG_WIREGUARD di defconfig =="
+          grep -rn "WIREGUARD" arch/arm64/configs/${KERNEL_DEFCONFIG} 2>&1
           echo "== LFS files =="; git lfs ls-files 2>&1 | head -20
           echo "== tar/xz di Makefile =="; grep -nE "tar |xz|\.tar" Makefile | head -20
-          echo "== wireguard di script =="; grep -rn "wireguard" Makefile scripts/*.sh 2>/dev/null | head
+          echo "== tar/xz di scripts =="; grep -rnE "tar -|tar x|xz" scripts/*.sh 2>/dev/null | head -20
           echo "== arsip .tar.xz =="
           for f in $(find . -name "*.tar.xz" -not -path "./.git/*" | head -10); do
             echo "--- $f"; file "$f"
           done
-
+          true
+          
       - name: GetTime
         id: get_time
         run: echo "TIME=$(TZ=UTC+3 date +%s)" >> "$GITHUB_OUTPUT"
