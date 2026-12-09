@@ -78,6 +78,12 @@ jobs:
 
           curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/refs/heads/main/kernel/setup.sh" | bash -
 
+          if [ ! -f net/wireguard/Kconfig ]; then
+          git clone --depth=1 https://github.com/WireGuard/wireguard-linux-compat /tmp/wg
+          mkdir -p net/wireguard
+          cp -r /tmp/wg/src/. net/wireguard/
+          fi
+
       - name: Debug source tree (sementara)
         run: |
           echo "== net/wireguard =="; ls -la net/wireguard 2>&1 | head -20
