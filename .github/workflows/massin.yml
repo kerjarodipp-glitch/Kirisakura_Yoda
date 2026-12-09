@@ -113,6 +113,21 @@ jobs:
           grep -rn "internal.h" techpack/audio --include=Kbuild --include=Makefile 2>/dev/null | head
           true
 
+      - name: Fix audio techpack symlinks
+        run: |
+          fix_link() {
+            # $1 = lokasi link, $2 = target (relatif dari root source)
+            if [ ! -e "$1" ] && [ -e "$2" ]; then
+              echo ">>> Fixing $1 -> $2"
+              mkdir -p "$(dirname "$1")"
+              rm -f "$1"
+              ln -s "$(realpath --relative-to="$(dirname "$1")" "$2")" "$1"
+            fi
+          }
+          fix_link techpack/audio/include/soc/internal.h drivers/base/regmap/internal.h
+          fix_link techpack/audio/soc/core.h             drivers/pinctrl/core.h
+          ls -la techpack/audio/include/soc/internal.h techpack/audio/soc/core.h 2>&1 || true
+
       - name: GetTime
         id: get_time
         run: echo "TIME=$(TZ=UTC+3 date +%s)" >> "$GITHUB_OUTPUT"
