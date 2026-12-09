@@ -27,6 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: "true"
+          lfs: true
           fetch-depth: 100
 
       - name: Set up ccache
@@ -76,6 +77,20 @@ jobs:
           chmod +x "$MKDTBO_PATH"
 
           curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/refs/heads/main/kernel/setup.sh" | bash -
+
+      - name: Debug source tree (sementara)
+        run: |
+          echo "== net/wireguard =="; ls -la net/wireguard 2>&1 | head -20
+          echo "== tracked files =="; git ls-files net/wireguard | head -5
+          echo "== .gitmodules =="; cat .gitmodules 2>&1
+          echo "== submodule status =="; git submodule status 2>&1
+          echo "== LFS files =="; git lfs ls-files 2>&1 | head -20
+          echo "== tar/xz di Makefile =="; grep -nE "tar |xz|\.tar" Makefile | head -20
+          echo "== wireguard di script =="; grep -rn "wireguard" Makefile scripts/*.sh 2>/dev/null | head
+          echo "== arsip .tar.xz =="
+          for f in $(find . -name "*.tar.xz" -not -path "./.git/*" | head -10); do
+            echo "--- $f"; file "$f"
+          done
 
       - name: GetTime
         id: get_time
