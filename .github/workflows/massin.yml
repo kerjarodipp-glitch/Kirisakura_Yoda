@@ -50,25 +50,16 @@ jobs:
             sudo ln -sf /usr/bin/python3 /usr/bin/python2
           fi
 
-          # Toolchain: Google Clang r428724
+          # Toolchain: Google Clang r428724 (pinned ke commit AOSP)
+          CLANG_COMMIT="6e4168587705b4a80f58adaa288a8bb75f13da68"
           mkdir -p google-clang
-          CLANG_OK=0
-          for ref in android12-release android12L-release android12-qpr1-release android12-qpr2-release; do
-            echo ">>> Trying clang-r428724 from ref: $ref"
-            if curl -fsSL \
-              "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/${ref}/clang-r428724.tar.gz" \
-              -o clang.tar.gz && tar -tzf clang.tar.gz >/dev/null 2>&1; then
-              tar -xzf clang.tar.gz -C google-clang
-              CLANG_OK=1
-              break
-            fi
-          done
-          if [ "$CLANG_OK" -ne 1 ]; then
-            echo "❌ Failed to download clang-r428724"
-            exit 1
-          fi
+          curl -fSL --retry 5 --retry-delay 5 \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/${CLANG_COMMIT}/clang-r428724.tar.gz" \
+            -o clang.tar.gz
+          tar -xzf clang.tar.gz -C google-clang
           rm -f clang.tar.gz
-
+          ./google-clang/bin/clang --version
+          
           # Toolchain: GCC 4.9 arm64 & arm32 (Google/LineageOS prebuilts)
           git clone --depth=1 -b lineage-19.1 \
             https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git \
