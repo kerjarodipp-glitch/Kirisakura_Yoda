@@ -79,7 +79,7 @@ jobs:
             | base64 --decode > "$MKDTBO_PATH"
           chmod +x "$MKDTBO_PATH"
 
-          curl -LSs "https://git.zako.shirkneko.top:20004/shirkneko/SukiSU/raw/branch/main/kernel/setup.sh" | bash -s builtin
+          curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/refs/heads/builtin/kernel/setup.sh" | bash -s builtin
 
           # WireGuard: net/Kconfig merujuk ke net/wireguard/Kconfig,
           # tapi foldernya tidak ikut ter-commit di repo
