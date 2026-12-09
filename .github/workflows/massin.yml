@@ -85,8 +85,8 @@ jobs:
         run: |
           export PATH="$(pwd)/google-clang/bin/:$PATH"
           export LD=ld.lld
-          export LD_LIBRARY_PATH="$(pwd)/google-clang/lib:$(pwd)/google-clang/bin:$LD_LIBRARY_PATH"
-
+          export LD_LIBRARY_PATH="$(pwd)/google-clang/lib64:$(pwd)/google-clang/bin:$LD_LIBRARY_PATH"
+          
           echo ">>> Starting defconfig build..."
           make $KERNEL_CMDLINE $KERNEL_DEFCONFIG CC="ccache clang" 2>&1 | tee build_defconfig.log
 
